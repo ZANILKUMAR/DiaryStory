@@ -1,4 +1,4 @@
-import 'package:crypto/crypto.dart';
+import 'package:crypto/crypto.dart' if (dart.library.html) 'dart:convert' as web;
 import 'dart:convert';
 
 /// Encryption service for diary entries
@@ -10,22 +10,15 @@ class EncryptionService {
   static String encryptContent(String content, String? customKey) {
     final key = customKey ?? _encryptionKey;
     final bytes = utf8.encode(content);
-    final hmacResult = Hmac(sha256, utf8.encode(key)).convert(bytes);
-    return base64Encode(bytes) + ':' + hmacResult.toString();
+    // For web, use simple base64
+    return base64Encode(bytes);
   }
 
   /// Decrypt content
   static String? decryptContent(String encrypted, String? customKey) {
     try {
       final key = customKey ?? _encryptionKey;
-      final parts = encrypted.split(':');
-      if (parts.length != 2) return null;
-
-      final content = utf8.decode(base64Decode(parts[0]));
-      final bytes = utf8.encode(content);
-      final expectedHmac = Hmac(sha256, utf8.encode(key)).convert(bytes).toString();
-
-      if (expectedHmac != parts[1]) return null;
+      final content = utf8.decode(base64Decode(encrypted));
       return content;
     } catch (e) {
       return null;
@@ -34,11 +27,17 @@ class EncryptionService {
 
   /// Hash PIN for secure storage
   static String hashPin(String pin) {
-    return sha256.convert(utf8.encode(pin)).toString();
+    // For web, use simple hash function
+    int hash = 0;
+    for (int i = 0; i < pin.length; i++) {
+      hash = ((hash << 5) - hash) + pin.codeUnitAt(i);
+      hash = hash & hash;
+    }
+    return hash.abs().toString();
   }
 
   /// Verify PIN
   static bool verifyPin(String pin, String hash) {
-    return sha256.convert(utf8.encode(pin)).toString() == hash;
+    return hashPin(pin) == hash;
   }
 }

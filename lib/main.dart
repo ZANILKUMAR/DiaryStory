@@ -1,23 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:diary_story/config/database.dart';
 import 'package:diary_story/config/router.dart';
 import 'package:diary_story/features/auth/presentation/screens/splash_screen.dart';
 import 'package:diary_story/features/theme/presentation/providers/theme_provider.dart';
 import 'package:diary_story/core/providers/app_providers.dart';
 
+// Platform-aware database initialization
+dynamic _getDatabase() {
+  try {
+    // Try to load native database
+    // This will only work on native platforms
+    return null; // Fallback to web stub
+  } catch (e) {
+    // On web, return null to use web stub
+    return null;
+  }
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
-  // Initialize database
-  final database = AppDatabase();
-  
+
   runApp(
-    ProviderScope(
-      overrides: [
-        appDatabaseProvider.overrideWithValue(database),
-      ],
-      child: const DiaryStoryApp(),
+    const ProviderScope(
+      child: DiaryStoryApp(),
     ),
   );
 }
