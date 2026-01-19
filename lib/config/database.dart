@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
+import 'package:drift/web.dart';
 
 part 'database.g.dart';
 
@@ -132,6 +132,6 @@ class AppDatabase extends _$AppDatabase {
 
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
-    return NativeDatabase.memory();
+    return WebDatabase('diary_story_db');
   });
 }
