@@ -1,9 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:diary_story/config/database.dart';
 
-/// Database provider
+// Singleton database instance
+AppDatabase? _cachedDatabase;
+
+/// Database provider - returns cached singleton instance for web platform
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
-  throw UnimplementedError('Database provider must be overridden');
+  if (_cachedDatabase != null) {
+    return _cachedDatabase!;
+  }
+  _cachedDatabase = AppDatabase();
+  return _cachedDatabase!;
 });
 
 /// Auth provider
@@ -37,27 +44,32 @@ String _getRandomAffirmation() {
 class AuthState {
   final bool isAuthenticated;
   final bool isFirstLaunch;
+  final bool isLockScreenEnabled;
   final DateTime? lastActivityTime;
 
   const AuthState({
     this.isAuthenticated = false,
     this.isFirstLaunch = true,
+    this.isLockScreenEnabled = false,
     this.lastActivityTime,
   });
 
   const AuthState.initial()
       : isAuthenticated = false,
         isFirstLaunch = true,
+        isLockScreenEnabled = false,
         lastActivityTime = null;
 
   AuthState copyWith({
     bool? isAuthenticated,
     bool? isFirstLaunch,
+    bool? isLockScreenEnabled,
     DateTime? lastActivityTime,
   }) {
     return AuthState(
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
       isFirstLaunch: isFirstLaunch ?? this.isFirstLaunch,
+      isLockScreenEnabled: isLockScreenEnabled ?? this.isLockScreenEnabled,
       lastActivityTime: lastActivityTime ?? this.lastActivityTime,
     );
   }

@@ -86,6 +86,7 @@ class BiometricService {
       final value = await _secureStorage.read(key: 'biometric_enabled');
       return value == 'true';
     } catch (e) {
+      // Silently fail on web - return false
       return false;
     }
   }

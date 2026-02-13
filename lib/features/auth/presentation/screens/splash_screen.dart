@@ -1,18 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:diary_story/features/auth/presentation/providers/auth_provider.dart';
-import 'package:diary_story/features/auth/presentation/screens/onboarding_screen.dart';
-import 'package:diary_story/features/auth/presentation/screens/lock_screen.dart';
 
 /// Splash screen that shows app logo and initializes the app
-class SplashScreen extends ConsumerStatefulWidget {
+class SplashScreen extends StatefulWidget {
   const SplashScreen({Key? key}) : super(key: key);
 
   @override
-  ConsumerState<SplashScreen> createState() => _SplashScreenState();
+  State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends ConsumerState<SplashScreen> {
+class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
@@ -20,27 +16,20 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   }
 
   Future<void> _initializeApp() async {
+    // Simple 2-second splash delay
     await Future.delayed(const Duration(seconds: 2));
 
     if (!mounted) return;
 
-    final authState = ref.read(authProvider);
-
-    if (authState.isFirstLaunch) {
-      // Navigate to onboarding
-      _navigateTo(const OnboardingScreen());
-    } else {
-      // Navigate to lock screen
-      _navigateTo(const LockScreen());
+    try {
+      // Navigate to home screen
+      Navigator.of(context).pushReplacementNamed('/home');
+    } catch (e) {
+      // If navigation fails, try again
+      if (mounted) {
+        Navigator.of(context).pushReplacementNamed('/home');
+      }
     }
-  }
-
-  void _navigateTo(Widget screen) {
-    if (!mounted) return;
-    Navigator.of(context).pushReplacementNamed(
-      '/',
-      arguments: screen,
-    );
   }
 
   @override

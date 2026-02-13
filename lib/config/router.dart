@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:diary_story/config/database.dart';
 import 'package:diary_story/features/auth/presentation/screens/splash_screen.dart';
 import 'package:diary_story/features/auth/presentation/screens/onboarding_screen.dart';
 import 'package:diary_story/features/auth/presentation/screens/lock_screen.dart';
@@ -10,6 +11,7 @@ import 'package:diary_story/features/diary/presentation/screens/gratitude_screen
 import 'package:diary_story/features/diary/presentation/screens/memory_capsule_screen.dart';
 import 'package:diary_story/features/settings/presentation/screens/settings_screen.dart';
 import 'package:diary_story/features/settings/presentation/screens/backup_restore_screen.dart';
+import 'package:diary_story/features/diary/presentation/screens/search_screen.dart';
 
 /// App router for navigation
 class AppRouter {
@@ -24,6 +26,7 @@ class AppRouter {
   static const String memoryCapsule = '/memory-capsule';
   static const String settingsRoute = '/settings';
   static const String backupRestore = '/backup-restore';
+  static const String search = '/search';
 
   static Route<dynamic> generateRoute(RouteSettings routeSettings) {
     Widget screen = const SplashScreen();
@@ -42,7 +45,8 @@ class AppRouter {
         screen = const HomeScreen();
         break;
       case newEntry:
-        screen = const NewEntryScreen();
+        final entry = routeSettings.arguments as DiaryEntry?;
+        screen = NewEntryScreen(existingEntry: entry);
         break;
       case calendar:
         screen = const CalendarScreen();
@@ -61,6 +65,9 @@ class AppRouter {
         break;
       case backupRestore:
         screen = const BackupRestoreScreen();
+        break;
+      case search:
+        screen = const SearchScreen();
         break;
       default:
         screen = const SplashScreen();

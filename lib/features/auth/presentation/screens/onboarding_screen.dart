@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:diary_story/features/auth/presentation/screens/lock_screen.dart';
+import 'package:diary_story/features/auth/presentation/providers/auth_provider.dart';
 
 /// Onboarding screen for first-time users
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -20,11 +20,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     super.dispose();
   }
 
-  void _navigateToLockScreen() {
-    Navigator.of(context).pushReplacementNamed(
-      '/',
-      arguments: const LockScreen(),
-    );
+  void _navigateToHome() {
+    // Clear first launch flag
+    ref.read(authProvider.notifier).completeOnboarding();
+    Navigator.of(context).pushReplacementNamed('/home');
   }
 
   @override
@@ -87,7 +86,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               width: double.infinity,
               child: ElevatedButton(
                 onPressed: _currentPage == 3
-                    ? _navigateToLockScreen
+                    ? _navigateToHome
                     : () {
                         _pageController.nextPage(
                           duration: const Duration(milliseconds: 300),

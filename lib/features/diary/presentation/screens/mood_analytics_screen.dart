@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:diary_story/config/database.dart';
 import 'package:diary_story/features/diary/presentation/providers/diary_provider.dart';
+import 'package:diary_story/features/diary/data/models/mood_model.dart';
 
 /// Mood analytics and tracking screen
 class MoodAnalyticsScreen extends ConsumerStatefulWidget {
@@ -200,53 +200,106 @@ class _MoodAnalyticsScreenState extends ConsumerState<MoodAnalyticsScreen> {
     );
   }
 
-  Widget _buildMoodChart(List<MoodAnalytic> data) {
+  Widget _buildMoodChart(List<MoodAnalyticData> data) {
+    if (data.isEmpty) {
+      return const Center(
+        child: Text('No entries in this period', style: TextStyle(color: Colors.grey)),
+      );
+    }
+
+    // Sort by date for the line chart
+    final sorted = List<MoodAnalyticData>.from(data)
+      ..sort((a, b) => a.date.compareTo(b.date));
+
     return LineChart(
       LineChartData(
         gridData: const FlGridData(show: false),
         titlesData: const FlTitlesData(show: false),
         borderData: FlBorderData(show: false),
+        minY: 0,
+        maxY: 10,
         lineBarsData: [
           LineChartBarData(
-            spots: data.asMap().entries.map((e) {
-              final index = e.key;
-              final mood = e.value;
-              return FlSpot(index.toDouble(), mood.intensity.toDouble());
+            spots: sorted.asMap().entries.map((e) {
+              return FlSpot(e.key.toDouble(), e.value.intensity.toDouble());
             }).toList(),
             isCurved: true,
             color: Theme.of(context).colorScheme.primary,
             barWidth: 3,
             dotData: const FlDotData(show: true),
+            belowBarData: BarAreaData(
+              show: true,
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildMoodDistribution(List<MoodAnalytic> data) {
+  Widget _buildMoodDistribution(List<MoodAnalyticData> data) {
+    if (data.isEmpty) {
+      return const Center(
+        child: Text('No entries in this period', style: TextStyle(color: Colors.grey)),
+      );
+    }
+
     // Group by mood
     final moodCounts = <String, int>{};
     for (final entry in data) {
       moodCounts[entry.mood] = (moodCounts[entry.mood] ?? 0) + 1;
     }
 
+    final colors = [
+      Colors.amber,
+      Colors.blue,
+      Colors.red,
+      Colors.green,
+      Colors.purple,
+      Colors.orange,
+      Colors.teal,
+      Colors.pink,
+      Colors.cyan,
+      Colors.indigo,
+      Colors.lime,
+      Colors.brown,
+    ];
+
+    int colorIndex = 0;
     return PieChart(
       PieChartData(
         sections: moodCounts.entries.map((entry) {
+          final preset = MoodPresets.getMoodByLabel(entry.key);
+          final color = colors[colorIndex++ % colors.length];
           return PieChartSectionData(
             value: entry.value.toDouble(),
-            title: entry.key,
-            radius: 50,
+            title: '${preset.emoji} ${entry.key}',
+            titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+            radius: 80,
+            color: color,
           );
         }).toList(),
+        sectionsSpace: 2,
       ),
     );
   }
 
-  Widget _buildMoodStats(List<MoodAnalytic> data, BuildContext context) {
-    final avgIntensity = data.isNotEmpty
-        ? data.fold<double>(0, (sum, entry) => sum + entry.intensity) / data.length
-        : 0;
+  Widget _buildMoodStats(List<MoodAnalyticData> data, BuildContext context) {
+    if (data.isEmpty) {
+      return const Center(
+        child: Text('No entries in this period', style: TextStyle(color: Colors.grey)),
+      );
+    }
+
+    final avgIntensity = data.fold<double>(0, (sum, entry) => sum + entry.intensity) / data.length;
+
+    // Find most common mood
+    final moodCounts = <String, int>{};
+    for (final entry in data) {
+      moodCounts[entry.mood] = (moodCounts[entry.mood] ?? 0) + 1;
+    }
+    final topMood = moodCounts.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+    final topPreset = MoodPresets.getMoodByLabel(topMood);
 
     return Column(
       children: [
@@ -254,7 +307,8 @@ class _MoodAnalyticsScreenState extends ConsumerState<MoodAnalyticsScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             _buildStatCard(context, 'Entries', data.length.toString()),
-            _buildStatCard(context, 'Avg Mood', avgIntensity.toStringAsFixed(1)),
+            _buildStatCard(context, 'Avg Intensity', '${avgIntensity.toStringAsFixed(1)}/10'),
+            _buildStatCard(context, 'Top Mood', '${topPreset.emoji} $topMood'),
           ],
         ),
       ],

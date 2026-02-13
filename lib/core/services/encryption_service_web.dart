@@ -2,11 +2,10 @@ import 'dart:convert';
 
 /// Web stub for encryption service
 class EncryptionService {
-  static const String _encryptionKey = 'diary_story_secret_key_v1';
-
   /// Simple encryption using base64 (no real crypto on web)
   static String encryptContent(String content, String? customKey) {
     // On web, just use base64 encoding as placeholder
+    // customKey parameter reserved for future TweetNaCl.js or similar
     // In production, use TweetNaCl.js or similar
     final bytes = utf8.encode(content);
     return base64Encode(bytes);

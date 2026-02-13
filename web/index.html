@@ -31,8 +31,29 @@
 
   <title>diary_story</title>
   <link rel="manifest" href="manifest.json">
+  
+  <!-- SQL.js for Drift web support -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+  <script>
+    // Setup sql.js with proper file location
+    window.addEventListener('load', function() {
+      if (typeof initSqlJs !== 'undefined') {
+        window.sqlJsPromise = initSqlJs({
+          locateFile: file => 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/' + file
+        });
+      }
+    });
+  </script>
 </head>
 <body>
+  <script>
+    // Pre-initialize sql.js for Drift
+    if (typeof initSqlJs !== 'undefined') {
+      window.sqlJsPromise = initSqlJs({
+        locateFile: file => 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/' + file
+      });
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

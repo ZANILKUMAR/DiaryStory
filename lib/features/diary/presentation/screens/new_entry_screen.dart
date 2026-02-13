@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:drift/drift.dart' hide Column;
 import 'dart:convert';
+import 'package:diary_story/config/database.dart';
 import 'package:diary_story/features/diary/presentation/providers/diary_provider.dart';
 import 'package:diary_story/features/diary/data/models/mood_model.dart';
+import 'package:diary_story/core/providers/app_providers.dart';
 
-/// New diary entry screen with rich text editor
+/// New/Edit diary entry screen with rich text editor and date picker
 class NewEntryScreen extends ConsumerStatefulWidget {
-  const NewEntryScreen({Key? key}) : super(key: key);
+  final DiaryEntry? existingEntry;
+
+  const NewEntryScreen({Key? key, this.existingEntry}) : super(key: key);
 
   @override
   ConsumerState<NewEntryScreen> createState() => _NewEntryScreenState();
@@ -17,7 +22,12 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
   late final QuillController _contentController;
   final TextEditingController _titleController = TextEditingController();
   late Mood _selectedMood;
+  late DateTime _selectedDate;
   List<String> _selectedTags = [];
+  bool _isSaving = false;
+
+  bool get _isEditing => widget.existingEntry != null;
+
   final List<String> _suggestedTags = [
     'Work',
     'Personal',
@@ -32,8 +42,38 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
   @override
   void initState() {
     super.initState();
-    _contentController = QuillController.basic();
     _selectedMood = MoodPresets.all.first;
+    _selectedDate = DateTime.now();
+
+    if (_isEditing) {
+      final entry = widget.existingEntry!;
+      _titleController.text = entry.title;
+      _selectedDate = entry.entryDateTime;
+
+      // Restore mood from stored label
+      _selectedMood = MoodPresets.getMoodByLabel(entry.mood);
+
+      // Restore tags
+      try {
+        final decoded = jsonDecode(entry.tags);
+        if (decoded is List) {
+          _selectedTags = decoded.cast<String>();
+        }
+      } catch (_) {}
+
+      // Restore content from Quill delta JSON
+      try {
+        final deltaJson = jsonDecode(entry.content);
+        _contentController = QuillController(
+          document: Document.fromJson(deltaJson),
+          selection: const TextSelection.collapsed(offset: 0),
+        );
+      } catch (_) {
+        _contentController = QuillController.basic();
+      }
+    } else {
+      _contentController = QuillController.basic();
+    }
   }
 
   @override
@@ -41,6 +81,26 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
     _contentController.dispose();
     _titleController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedDate = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          DateTime.now().hour,
+          DateTime.now().minute,
+        );
+      });
+    }
   }
 
   void _saveDiaryEntry() async {
@@ -51,34 +111,106 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
       return;
     }
 
+    setState(() => _isSaving = true);
+
     final content = jsonEncode(_contentController.document.toDelta().toJson());
 
+    if (_isEditing) {
+      await _updateExistingEntry(content);
+    } else {
+      await _createNewEntry(content);
+    }
+
+    setState(() => _isSaving = false);
+  }
+
+  Future<void> _createNewEntry(String content) async {
     final entryData = DiaryEntryData(
       title: _titleController.text,
       content: content,
-      dateTime: DateTime.now(),
+      dateTime: _selectedDate,
       mood: _selectedMood,
       tags: _selectedTags,
     );
 
-    // Save entry using function
-    await createDiaryEntry(ref, entryData);
+    final result = await createDiaryEntry(ref, entryData);
 
-    if (mounted) {
-      Navigator.of(context).pop();
+    if (!mounted) return;
+
+    if (result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Entry saved successfully')),
+      );
+      Navigator.of(context).pop(true);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to save entry: ${result.errorMessage ?? "Unknown error"}'),
+          duration: const Duration(seconds: 4),
+        ),
+      );
     }
+  }
+
+  Future<void> _updateExistingEntry(String content) async {
+    final database = ref.read(appDatabaseProvider);
+
+    final updated = DiaryEntriesCompanion(
+      id: Value(widget.existingEntry!.id),
+      title: Value(_titleController.text),
+      content: Value(content),
+      entryDateTime: Value(_selectedDate),
+      mood: Value(_selectedMood.label),
+      tags: Value(jsonEncode(_selectedTags)),
+      updatedAt: Value(DateTime.now()),
+    );
+
+    final success = await database.updateDiaryEntry(updated);
+
+    if (!mounted) return;
+
+    if (success) {
+      ref.invalidate(diaryEntriesProvider);
+      ref.invalidate(diaryEntriesByDateProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Entry updated successfully')),
+      );
+      Navigator.of(context).pop(true);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to update entry')),
+      );
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    final months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${months[date.month - 1]} ${date.day}, ${date.year}';
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('New Entry'),
+        title: Text(_isEditing ? 'Edit Entry' : 'New Entry'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.check),
-            onPressed: _saveDiaryEntry,
-          ),
+          if (_isSaving)
+            const Padding(
+              padding: EdgeInsets.all(16.0),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else
+            IconButton(
+              icon: const Icon(Icons.check),
+              onPressed: _saveDiaryEntry,
+            ),
         ],
       ),
       body: SingleChildScrollView(
@@ -99,6 +231,45 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
+            // Date & Time picker
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16.0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: _pickDate,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Colors.grey.shade400),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.calendar_today,
+                              size: 20,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              _formatDate(_selectedDate),
+                              style: Theme.of(context).textTheme.bodyLarge,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
             const Divider(),
             // Rich text editor toolbar
             QuillToolbar.simple(
