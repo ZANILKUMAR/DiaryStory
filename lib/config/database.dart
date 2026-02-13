@@ -83,21 +83,43 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // Diary Entry methods
-  Future<List<DiaryEntry>> getAllDiaryEntries() => select(diaryEntries).get();
-  
-  Future<List<DiaryEntry>> getDiaryEntriesForDate(DateTime date) {
-    final startOfDay = DateTime(date.year, date.month, date.day);
-    final endOfDay = startOfDay.add(const Duration(days: 1));
-    return (select(diaryEntries)
-      ..where((t) => t.entryDateTime.isBiggerOrEqualValue(startOfDay) & t.entryDateTime.isSmallerThanValue(endOfDay)))
-      .get();
+  Future<List<DiaryEntry>> getAllDiaryEntries() async {
+    try {
+      return await (select(diaryEntries)
+        ..orderBy([(t) => OrderingTerm.desc(t.entryDateTime)]))
+        .get();
+    } catch (e) {
+      return [];
+    }
   }
   
-  Future<List<DiaryEntry>> searchDiaryEntries(String query) {
-    return (select(diaryEntries)..where((t) => t.title.contains(query) | t.content.contains(query))).get();
+  Future<List<DiaryEntry>> getDiaryEntriesForDate(DateTime date) async {
+    try {
+      final startOfDay = DateTime(date.year, date.month, date.day);
+      final endOfDay = startOfDay.add(const Duration(days: 1));
+      return await (select(diaryEntries)
+        ..where((t) => t.entryDateTime.isBiggerOrEqualValue(startOfDay) & t.entryDateTime.isSmallerThanValue(endOfDay)))
+        .get();
+    } catch (e) {
+      return [];
+    }
   }
   
-  Future<int> insertDiaryEntry(DiaryEntriesCompanion entry) => into(diaryEntries).insert(entry);
+  Future<List<DiaryEntry>> searchDiaryEntries(String query) async {
+    try {
+      return await (select(diaryEntries)..where((t) => t.title.contains(query) | t.content.contains(query))).get();
+    } catch (e) {
+      return [];
+    }
+  }
+  
+  Future<int> insertDiaryEntry(DiaryEntriesCompanion entry) async {
+    try {
+      return await into(diaryEntries).insert(entry);
+    } catch (e) {
+      throw Exception('Failed to insert diary entry: $e');
+    }
+  }
 
   // Mood Analytics methods
   Future<List<MoodAnalytic>> getMoodAnalyticsForPeriod(DateTime start, DateTime end) {
@@ -109,9 +131,50 @@ class AppDatabase extends _$AppDatabase {
   // Gratitude methods
   Future<List<GratitudeEntry>> getGratitudeEntries() => select(gratitudeEntries).get();
 
+  Future<int> insertGratitudeEntry(GratitudeEntriesCompanion entry) async {
+    try {
+      return await into(gratitudeEntries).insert(entry);
+    } catch (e) {
+      throw Exception('Failed to insert gratitude entry: $e');
+    }
+  }
+
   // Memory Capsule methods
   Future<List<MemoryCapsule>> getUnopenedMemoryCapsules() {
     return (select(memoryCapsules)..where((t) => t.isOpened.equals(false))).get();
+  }
+
+  Future<List<MemoryCapsule>> getAllMemoryCapsules() {
+    return select(memoryCapsules).get();
+  }
+
+  Future<int> insertMemoryCapsule(MemoryCapsulesCompanion capsule) async {
+    try {
+      return await into(memoryCapsules).insert(capsule);
+    } catch (e) {
+      throw Exception('Failed to insert memory capsule: $e');
+    }
+  }
+
+  Future<void> openMemoryCapsule(String id) async {
+    await (update(memoryCapsules)..where((t) => t.id.equals(id)))
+      .write(const MemoryCapsulesCompanion(isOpened: Value(true)));
+  }
+
+  // Delete diary entry
+  Future<int> deleteDiaryEntry(String id) async {
+    return await (delete(diaryEntries)..where((t) => t.id.equals(id))).go();
+  }
+
+  // Update diary entry
+  Future<bool> updateDiaryEntry(DiaryEntriesCompanion entry) async {
+    try {
+      await (update(diaryEntries)..where((t) => t.id.equals(entry.id.value)))
+        .write(entry);
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   // Settings methods

@@ -1,170 +1,288 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
-import 'dart:io';
-import 'package:pdf/widgets.dart' as pw;
+import 'dart:convert';
+import 'dart:html' as html;
+import 'package:drift/drift.dart' hide Column;
+import 'package:diary_story/config/database.dart';
+import 'package:diary_story/core/providers/app_providers.dart';
+import 'package:diary_story/features/diary/presentation/providers/diary_provider.dart';
 
-/// Backup and restore screen
+/// Backup and restore screen — CSV export & import
 class BackupRestoreScreen extends ConsumerStatefulWidget {
-  const BackupRestoreScreen({Key? key}) : super(key: key);
+  const BackupRestoreScreen({super.key});
 
   @override
   ConsumerState<BackupRestoreScreen> createState() => _BackupRestoreScreenState();
 }
 
 class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
-  bool _isBackupInProgress = false;
-  bool _isRestoreInProgress = false;
-  DateTime? _lastBackupTime;
+  bool _isExporting = false;
+  bool _isImporting = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadLastBackupTime();
-  }
+  // ---------------------------------------------------------------------------
+  //  CSV helpers
+  // ---------------------------------------------------------------------------
 
-  Future<void> _loadLastBackupTime() async {
-    // Load from preferences
-  }
-
-  Future<void> _createBackup() async {
-    setState(() {
-      _isBackupInProgress = true;
-    });
-
-    try {
-      // Get all diary entries
-      // Encrypt and save locally
-      // Save to secure storage
-
-      setState(() {
-        _lastBackupTime = DateTime.now();
-      });
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Backup created successfully')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Backup failed: $e')),
-        );
-      }
-    } finally {
-      setState(() {
-        _isBackupInProgress = false;
-      });
+  /// Escape a field for CSV (RFC 4180): wrap in quotes if it contains comma,
+  /// newline or double-quote; double any existing quotes.
+  String _csvEscape(String value) {
+    if (value.contains(',') || value.contains('\n') || value.contains('"')) {
+      return '"${value.replaceAll('"', '""')}"';
     }
+    return value;
   }
 
-  Future<void> _exportToPDF() async {
+  /// Parse a single CSV row respecting quoted fields.
+  List<String> _parseCsvRow(String row) {
+    final fields = <String>[];
+    final buffer = StringBuffer();
+    bool inQuotes = false;
+
+    for (int i = 0; i < row.length; i++) {
+      final ch = row[i];
+      if (inQuotes) {
+        if (ch == '"') {
+          if (i + 1 < row.length && row[i + 1] == '"') {
+            buffer.write('"');
+            i++; // skip escaped quote
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          buffer.write(ch);
+        }
+      } else {
+        if (ch == '"') {
+          inQuotes = true;
+        } else if (ch == ',') {
+          fields.add(buffer.toString());
+          buffer.clear();
+        } else {
+          buffer.write(ch);
+        }
+      }
+    }
+    fields.add(buffer.toString());
+    return fields;
+  }
+
+  // ---------------------------------------------------------------------------
+  //  EXPORT as CSV
+  // ---------------------------------------------------------------------------
+
+  Future<void> _exportCsv() async {
+    setState(() => _isExporting = true);
+
     try {
-      final pdf = pw.Document();
+      final database = ref.read(appDatabaseProvider);
+      final entries = await database.getAllDiaryEntries();
 
-      pdf.addPage(
-        pw.Page(
-          build: (pw.Context context) {
-            return pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'DiaryStory Export',
-                  style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold),
-                ),
-                pw.SizedBox(height: 20),
-                pw.Text(
-                  'Exported on ${DateTime.now().toString()}',
-                  style: const pw.TextStyle(fontSize: 12),
-                ),
-              ],
-            );
-          },
-        ),
-      );
+      if (entries.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No entries to export')),
+          );
+        }
+        return;
+      }
 
-      final output = await getApplicationDocumentsDirectory();
-      final file = File('${output.path}/diary_export.pdf');
-      await file.writeAsBytes(await pdf.save());
+      // Build CSV
+      final buf = StringBuffer();
+      buf.writeln('id,title,content,entryDateTime,mood,tags,isFavorite,createdAt,updatedAt');
 
-      await Share.shareXFiles([XFile(file.path)]);
+      for (final e in entries) {
+        buf.writeln([
+          _csvEscape(e.id),
+          _csvEscape(e.title),
+          _csvEscape(e.content),
+          _csvEscape(e.entryDateTime.toIso8601String()),
+          _csvEscape(e.mood),
+          _csvEscape(e.tags),
+          e.isFavorite ? 'true' : 'false',
+          _csvEscape(e.createdAt.toIso8601String()),
+          _csvEscape(e.updatedAt.toIso8601String()),
+        ].join(','));
+      }
+
+      final csvString = buf.toString();
+      final filename = 'diary_export_${DateTime.now().millisecondsSinceEpoch}.csv';
+
+      // Trigger browser download
+      final bytes = utf8.encode(csvString);
+      final blob = html.Blob([bytes], 'text/csv');
+      final url = html.Url.createObjectUrlFromBlob(blob);
+      html.AnchorElement(href: url)
+        ..setAttribute('download', filename)
+        ..click();
+      html.Url.revokeObjectUrl(url);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Exported ${entries.length} entries as CSV')),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Export failed: $e')),
         );
       }
+    } finally {
+      setState(() => _isExporting = false);
     }
   }
 
-  Future<void> _restoreBackup() async {
-    try {
-      // Show a dialog that file picking is not available on web
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('File restore feature coming soon')),
-        );
+  // ---------------------------------------------------------------------------
+  //  IMPORT from CSV file
+  // ---------------------------------------------------------------------------
+
+  Future<void> _importCsv() async {
+    // Open a file picker via an HTML input element
+    final input = html.FileUploadInputElement()..accept = '.csv';
+    input.click();
+
+    input.onChange.listen((event) async {
+      final files = input.files;
+      if (files == null || files.isEmpty) return;
+
+      setState(() => _isImporting = true);
+
+      try {
+        final reader = html.FileReader();
+        reader.readAsText(files[0]);
+
+        await reader.onLoadEnd.first;
+        final csvString = reader.result as String;
+
+        final lines = const LineSplitter().convert(csvString);
+        if (lines.isEmpty) throw Exception('CSV file is empty');
+
+        // Validate header
+        final header = lines.first.toLowerCase();
+        if (!header.contains('title') || !header.contains('content')) {
+          throw Exception('Invalid CSV format — missing required columns (title, content)');
+        }
+
+        final headerFields = _parseCsvRow(lines.first);
+        final colIndex = <String, int>{};
+        for (int i = 0; i < headerFields.length; i++) {
+          colIndex[headerFields[i].trim().toLowerCase()] = i;
+        }
+
+        final database = ref.read(appDatabaseProvider);
+        int imported = 0;
+        int skipped = 0;
+
+        for (int i = 1; i < lines.length; i++) {
+          final line = lines[i].trim();
+          if (line.isEmpty) continue;
+
+          try {
+            final fields = _parseCsvRow(line);
+
+            String getField(String name, [String fallback = '']) {
+              final idx = colIndex[name];
+              if (idx != null && idx < fields.length) return fields[idx];
+              return fallback;
+            }
+
+            final id = getField('id').isNotEmpty
+                ? getField('id')
+                : DateTime.now().microsecondsSinceEpoch.toString() + i.toString();
+            final title = getField('title');
+            final content = getField('content');
+            if (title.isEmpty && content.isEmpty) {
+              skipped++;
+              continue;
+            }
+
+            DateTime parseDate(String v, DateTime fallback) {
+              try { return DateTime.parse(v); } catch (_) { return fallback; }
+            }
+
+            final entryDateTime = parseDate(getField('entrydatetime'), DateTime.now());
+            final mood = getField('mood', 'Happy');
+            final tags = getField('tags', '[]');
+            final isFavorite = getField('isfavorite', 'false').toLowerCase() == 'true';
+            final createdAt = parseDate(getField('createdat'), DateTime.now());
+            final updatedAt = parseDate(getField('updatedat'), DateTime.now());
+
+            final companion = DiaryEntriesCompanion(
+              id: Value(id),
+              title: Value(title),
+              content: Value(content),
+              entryDateTime: Value(entryDateTime),
+              mood: Value(mood),
+              tags: Value(tags),
+              isFavorite: Value(isFavorite),
+              createdAt: Value(createdAt),
+              updatedAt: Value(updatedAt),
+              isDeleted: const Value(false),
+              encryptionKey: const Value.absent(),
+            );
+
+            await database.insertDiaryEntry(companion);
+            imported++;
+          } catch (_) {
+            skipped++;
+          }
+        }
+
+        ref.invalidate(diaryEntriesProvider);
+        ref.invalidate(diaryEntriesByDateProvider);
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Imported $imported entries ($skipped skipped)')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Import failed: $e')),
+          );
+        }
+      } finally {
+        setState(() => _isImporting = false);
       }
-      // TODO: Implement file restore when file_picker is added back
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Restore failed: $e')),
-        );
-      }
-    } finally {
-      setState(() {
-        _isRestoreInProgress = false;
-      });
-    }
+    });
   }
+
+  // ---------------------------------------------------------------------------
+  //  UI
+  // ---------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Backup & Restore'),
+        title: const Text('Export & Import'),
         elevation: 0,
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // Backup section
+          // Export CSV section
           _buildSection(
             context,
-            title: 'Backup',
-            icon: Icons.cloud_upload,
-            description: 'Create an encrypted backup of your diary',
-            lastAction: _lastBackupTime,
-            isLoading: _isBackupInProgress,
-            onTap: _createBackup,
-            buttonLabel: 'Create Backup',
-          ),
-          const SizedBox(height: 24),
-
-          // Export section
-          _buildSection(
-            context,
-            title: 'Export to PDF',
+            title: 'Export as CSV',
             icon: Icons.file_download,
-            description: 'Export selected entries as a PDF file',
-            isLoading: false,
-            onTap: _exportToPDF,
-            buttonLabel: 'Export',
+            description: 'Download all diary entries as a CSV file',
+            isLoading: _isExporting,
+            onTap: _exportCsv,
+            buttonLabel: 'Export CSV',
           ),
           const SizedBox(height: 24),
 
-          // Restore section
+          // Import CSV section
           _buildSection(
             context,
-            title: 'Restore from Backup',
-            icon: Icons.cloud_download,
-            description: 'Restore your diary from an encrypted backup',
-            isLoading: _isRestoreInProgress,
-            onTap: _restoreBackup,
-            buttonLabel: 'Restore',
+            title: 'Import from CSV',
+            icon: Icons.file_upload,
+            description: 'Select a CSV file to import diary entries',
+            isLoading: _isImporting,
+            onTap: _importCsv,
+            buttonLabel: 'Select CSV File',
           ),
           const SizedBox(height: 24),
 
@@ -172,24 +290,25 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.blue.shade100,
+              color: Theme.of(context).colorScheme.primaryContainer,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Security Information',
+                  'CSV Format',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  '• All backups are encrypted with AES-256\n'
-                  '• Your PIN is required to restore\n'
-                  '• Backups are stored locally on your device\n'
-                  '• No data is sent to external servers',
+                  '• Export creates a standard CSV with all entry fields\n'
+                  '• Import expects columns: title, content (required)\n'
+                  '• Optional columns: id, entryDateTime, mood, tags, isFavorite, createdAt, updatedAt\n'
+                  '• Duplicate IDs will be skipped\n'
+                  '• Data stays on your device — nothing is sent to any server',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -207,7 +326,6 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     required String description,
     required VoidCallback onTap,
     required String buttonLabel,
-    DateTime? lastAction,
     required bool isLoading,
   }) {
     return Card(
@@ -242,15 +360,6 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                 ),
               ],
             ),
-            if (lastAction != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                'Last: ${lastAction.toString().split('.')[0]}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Colors.grey.shade500,
-                    ),
-              ),
-            ],
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,

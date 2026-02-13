@@ -5,7 +5,7 @@ import 'package:diary_story/core/providers/app_providers.dart';
 
 /// Theme type provider
 final themeTypeProvider = StateProvider<ThemeType>((ref) {
-  return ThemeType.light;
+  return ThemeType.classic;
 });
 
 /// App theme provider
@@ -31,39 +31,59 @@ final fontSizeMultiplierProvider = StateProvider<double>((ref) {
 
 /// Save theme preference
 Future<void> saveThemePreference(
-  Ref ref,
+  dynamic ref,
   ThemeType themeType,
 ) async {
   ref.read(themeTypeProvider.notifier).state = themeType;
   
-  // Persist to database
-  final database = ref.read(appDatabaseProvider);
-  await database.saveSetting('theme_type', themeType.name);
+  try {
+    // Persist to database
+    final database = ref.read(appDatabaseProvider);
+    await database.saveSetting('theme_type', themeType.name).timeout(
+      const Duration(seconds: 2),
+    );
+  } catch (e) {
+    // Silently fail on web or if database is not available
+  }
 }
 
 /// Load theme preference
-Future<void> loadThemePreference(Ref ref) async {
-  final database = ref.read(appDatabaseProvider);
-  final savedTheme = await database.getSetting('theme_type');
-  
-  if (savedTheme != null) {
-    try {
-      final themeType = ThemeType.values.byName(savedTheme);
-      ref.read(themeTypeProvider.notifier).state = themeType;
-    } catch (e) {
-      // If saved theme is invalid, use default
-      ref.read(themeTypeProvider.notifier).state = ThemeType.light;
+Future<void> loadThemePreference(dynamic ref) async {
+  try {
+    final database = ref.read(appDatabaseProvider);
+    final savedTheme = await database.getSetting('theme_type').timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => null,
+    );
+    
+    if (savedTheme != null) {
+      try {
+        final themeType = ThemeType.values.byName(savedTheme);
+        ref.read(themeTypeProvider.notifier).state = themeType;
+      } catch (e) {
+        // If saved theme is invalid, use default
+        ref.read(themeTypeProvider.notifier).state = ThemeType.classic;
+      }
     }
+  } catch (e) {
+    // On error, use default theme
+    ref.read(themeTypeProvider.notifier).state = ThemeType.classic;
   }
 }
 
 /// Save font preference
 Future<void> saveFontPreference(
-  Ref ref,
+  dynamic ref,
   String fontFamily,
 ) async {
   ref.read(fontFamilyProvider.notifier).state = fontFamily;
   
-  final database = ref.read(appDatabaseProvider);
-  await database.saveSetting('font_family', fontFamily);
+  try {
+    final database = ref.read(appDatabaseProvider);
+    await database.saveSetting('font_family', fontFamily).timeout(
+      const Duration(seconds: 2),
+    );
+  } catch (e) {
+    // Silently fail on web or if database is not available
+  }
 }

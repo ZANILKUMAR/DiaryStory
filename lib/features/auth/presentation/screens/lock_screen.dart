@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:diary_story/features/auth/presentation/providers/auth_provider.dart';
-import 'package:diary_story/features/diary/presentation/screens/home_screen.dart';
 
 /// Lock screen with PIN and biometric authentication
 class LockScreen extends ConsumerStatefulWidget {
@@ -114,10 +113,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
   }
 
   void _navigateToHome() {
-    Navigator.of(context).pushReplacementNamed(
-      '/',
-      arguments: const HomeScreen(),
-    );
+    Navigator.of(context).pushReplacementNamed('/home');
   }
 
   void _showMessage(String message) {

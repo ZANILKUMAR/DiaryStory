@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:diary_story/features/diary/presentation/providers/diary_provider.dart';
+import 'package:diary_story/core/providers/app_providers.dart';
+import 'package:diary_story/config/database.dart';
+import 'package:drift/drift.dart' hide Column;
+import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart';
 
 /// Memory capsule screen for writing future letters
@@ -212,9 +216,35 @@ class _MemoryCapsuleScreenState extends ConsumerState<MemoryCapsuleScreen> {
             TextButton(
               onPressed: titleController.text.isEmpty
                   ? null
-                  : () {
-                      // Save memory capsule
-                      Navigator.pop(context);
+                  : () async {
+                      // Save memory capsule to database
+                      try {
+                        final database = ref.read(appDatabaseProvider);
+                        await database.insertMemoryCapsule(
+                          MemoryCapsulesCompanion(
+                            id: Value(const Uuid().v4()),
+                            title: Value(titleController.text),
+                            content: Value(contentController.text),
+                            writeDate: Value(DateTime.now()),
+                            openDate: Value(selectedDate),
+                            isOpened: const Value(false),
+                            createdAt: Value(DateTime.now()),
+                          ),
+                        );
+                        ref.invalidate(memoryCapsuleProvider);
+                        if (context.mounted) {
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Memory capsule created!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed to create: $e')),
+                          );
+                        }
+                      }
                     },
               child: const Text('Create'),
             ),

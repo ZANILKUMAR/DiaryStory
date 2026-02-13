@@ -3,22 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:diary_story/config/router.dart';
 import 'package:diary_story/features/auth/presentation/screens/splash_screen.dart';
 import 'package:diary_story/features/theme/presentation/providers/theme_provider.dart';
-import 'package:diary_story/core/providers/app_providers.dart';
-
-// Platform-aware database initialization
-dynamic _getDatabase() {
-  try {
-    // Try to load native database
-    // This will only work on native platforms
-    return null; // Fallback to web stub
-  } catch (e) {
-    // On web, return null to use web stub
-    return null;
-  }
-}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Handle platform exceptions gracefully (e.g., clipboard access issues on web)
+  FlutterError.onError = (FlutterErrorDetails details) {
+    final errorString = details.exception.toString();
+    // Ignore clipboard-related errors on web
+    if (errorString.contains('Clipboard') || errorString.contains('has_strings')) {
+      return;
+    }
+    FlutterError.presentError(details);
+  };
 
   runApp(
     const ProviderScope(
@@ -43,6 +40,8 @@ class DiaryStoryApp extends ConsumerWidget {
       home: const SplashScreen(),
       onGenerateRoute: AppRouter.generateRoute,
       debugShowCheckedModeBanner: false,
+      builder: (context, child) {
+        return child ?? const SplashScreen();
+      },
     );
-  }
-}
+  }}

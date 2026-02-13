@@ -45,6 +45,7 @@ final autoLockTimerProvider = StateProvider<Duration>((ref) => const Duration(mi
 
 class AuthNotifier extends StateNotifier<AuthState> {
   AuthNotifier() : super(const AuthState.initial()) {
+    // Start initialization but don't await in constructor
     _initialize();
   }
 
@@ -52,14 +53,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       _initializeSecureStorage();
       if (_secureStorage == null) {
-        state = state.copyWith(isFirstLaunch: true);
+        state = state.copyWith(isFirstLaunch: true, isLockScreenEnabled: false);
         return;
       }
       final isFirstLaunch = await _secureStorage.read(key: 'is_first_launch') == null;
-      state = state.copyWith(isFirstLaunch: isFirstLaunch);
+      final hasPIN = await _secureStorage.read(key: 'user_pin') != null;
+      state = state.copyWith(isFirstLaunch: isFirstLaunch, isLockScreenEnabled: hasPIN);
     } catch (e) {
-      // On web, treat as first launch
-      state = state.copyWith(isFirstLaunch: true);
+      // On web, treat as first launch and no lock screen
+      state = state.copyWith(isFirstLaunch: true, isLockScreenEnabled: false);
     }
   }
 
@@ -68,15 +70,19 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       _initializeSecureStorage();
       if (_secureStorage == null) {
-        // On web, just proceed
+        // On web, just update state
+        state = state.copyWith(isLockScreenEnabled: true);
         return true;
       }
       final hashedPin = EncryptionService.hashPin(pin);
       await _secureStorage.write(key: 'user_pin', value: hashedPin);
       await _secureStorage.write(key: 'is_first_launch', value: 'false');
+      // Update state to reflect PIN is now set
+      state = state.copyWith(isLockScreenEnabled: true);
       return true;
     } catch (e) {
       // On web, just proceed
+      state = state.copyWith(isLockScreenEnabled: true);
       return true;
     }
   }
@@ -167,5 +173,46 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Check if decoy mode should be activated
   Future<bool> shouldEnableDecoyMode(int failedAttempts) async {
     return failedAttempts >= 3;
+  }
+
+  /// Complete onboarding and set first launch to false
+  Future<void> completeOnboarding() async {
+    try {
+      _initializeSecureStorage();
+      if (_secureStorage != null) {
+        await _secureStorage.write(key: 'is_first_launch', value: 'false');
+      }
+      state = state.copyWith(isFirstLaunch: false);
+    } catch (e) {
+      // Silent fail
+      state = state.copyWith(isFirstLaunch: false);
+    }
+  }
+
+  /// Enable lock screen protection
+  Future<void> enableLockScreen(String pin) async {
+    try {
+      _initializeSecureStorage();
+      if (_secureStorage == null) return;
+
+      final hashedPin = EncryptionService.hashPin(pin);
+      await _secureStorage.write(key: 'user_pin', value: hashedPin);
+      state = state.copyWith(isLockScreenEnabled: true);
+    } catch (e) {
+      // Silent fail
+    }
+  }
+
+  /// Disable lock screen protection
+  Future<void> disableLockScreen() async {
+    try {
+      _initializeSecureStorage();
+      if (_secureStorage == null) return;
+
+      await _secureStorage.delete(key: 'user_pin');
+      state = state.copyWith(isLockScreenEnabled: false);
+    } catch (e) {
+      // Silent fail
+    }
   }
 }

@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart';
+import 'dart:async';
 import 'package:diary_story/config/database.dart';
 import 'package:diary_story/core/providers/app_providers.dart';
+import 'package:diary_story/core/utils/logger.dart';
 import 'package:uuid/uuid.dart';
 import 'dart:convert';
 import 'package:diary_story/features/diary/data/models/mood_model.dart';
@@ -9,37 +11,110 @@ import 'package:diary_story/features/diary/data/models/mood_model.dart';
 /// Diary entries provider
 final diaryEntriesProvider = FutureProvider.autoDispose<List<DiaryEntry>>((ref) async {
   final database = ref.watch(appDatabaseProvider);
-  return database.getAllDiaryEntries();
+  try {
+    final entries = await database.getAllDiaryEntries().timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => [],
+    );
+    return entries;
+  } catch (e) {
+    return [];
+  }
 });
 
 /// Diary entry by date provider
 final diaryEntriesByDateProvider = FutureProvider.autoDispose.family<List<DiaryEntry>, DateTime>((ref, date) async {
   final database = ref.watch(appDatabaseProvider);
-  return database.getDiaryEntriesForDate(date);
+  try {
+    final entries = await database.getDiaryEntriesForDate(date).timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => [],
+    );
+    return entries;
+  } catch (e) {
+    // On web or if database fails, return empty list immediately
+    return [];
+  }
 });
 
 /// Search diary entries provider
 final searchDiaryEntriesProvider = FutureProvider.autoDispose.family<List<DiaryEntry>, String>((ref, query) async {
   final database = ref.watch(appDatabaseProvider);
-  return database.searchDiaryEntries(query);
+  try {
+    final entries = await database.searchDiaryEntries(query).timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => [],
+    );
+    return entries;
+  } catch (e) {
+    return [];
+  }
 });
 
-/// Mood analytics provider
-final moodAnalyticsProvider = FutureProvider.autoDispose.family<List<MoodAnalytic>, DateRange>((ref, dateRange) async {
+/// Simple mood analytic data derived from diary entries
+class MoodAnalyticData {
+  final String mood;
+  final int intensity;
+  final DateTime date;
+
+  MoodAnalyticData({required this.mood, required this.intensity, required this.date});
+}
+
+/// Mood analytics provider — derives data from diary entries
+final moodAnalyticsProvider = FutureProvider.autoDispose.family<List<MoodAnalyticData>, DateRange>((ref, dateRange) async {
   final database = ref.watch(appDatabaseProvider);
-  return database.getMoodAnalyticsForPeriod(dateRange.start, dateRange.end);
+  try {
+    final entries = await database.getAllDiaryEntries().timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => <DiaryEntry>[],
+    );
+
+    // Filter entries within the date range and map to mood analytics
+    final analytics = entries
+        .where((e) =>
+            !e.entryDateTime.isBefore(dateRange.start) &&
+            e.entryDateTime.isBefore(dateRange.end.add(const Duration(days: 1))))
+        .map((e) {
+      final preset = MoodPresets.getMoodByLabel(e.mood);
+      return MoodAnalyticData(
+        mood: e.mood,
+        intensity: preset.intensity,
+        date: e.entryDateTime,
+      );
+    }).toList();
+
+    return analytics;
+  } catch (e) {
+    return [];
+  }
 });
 
 /// Gratitude entries provider
 final gratitudeEntriesProvider = FutureProvider.autoDispose<List<GratitudeEntry>>((ref) async {
   final database = ref.watch(appDatabaseProvider);
-  return database.getGratitudeEntries();
+  try {
+    final entries = await database.getGratitudeEntries().timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => [],
+    );
+    return entries;
+  } catch (e) {
+    return [];
+  }
 });
 
 /// Memory capsules provider
 final memoryCapsuleProvider = FutureProvider.autoDispose<List<MemoryCapsule>>((ref) async {
   final database = ref.watch(appDatabaseProvider);
-  return database.getUnopenedMemoryCapsules();
+  try {
+    final capsules = await database.getUnopenedMemoryCapsules().timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => [],
+    );
+    return capsules;
+  } catch (e) {
+    return [];
+  }
 });
 
 /// New diary entry provider
@@ -47,24 +122,49 @@ final newDiaryEntryProvider = StateProvider((ref) {
   return NewDiaryEntryState();
 });
 
-/// Create diary entry function
-Future<void> createDiaryEntry(WidgetRef ref, DiaryEntryData data) async {
-  final database = ref.read(appDatabaseProvider);
-  final entry = DiaryEntriesCompanion(
-    id: Value(const Uuid().v4()),
-    title: Value(data.title),
-    content: Value(data.content),
-    entryDateTime: Value(data.dateTime),
-    mood: Value(jsonEncode(data.mood.toJson())),
-    tags: Value(jsonEncode(data.tags)),
-    isFavorite: Value(data.isFavorite),
-    createdAt: Value(DateTime.now()),
-    updatedAt: Value(DateTime.now()),
-    encryptionKey: const Value.absent(),
-  );
+/// Result of create diary entry operation
+class CreateDiaryEntryResult {
+  final bool success;
+  final String? errorMessage;
 
-  await database.insertDiaryEntry(entry);
-  ref.invalidate(diaryEntriesProvider);
+  CreateDiaryEntryResult({required this.success, this.errorMessage});
+}
+
+/// Create diary entry function
+Future<CreateDiaryEntryResult> createDiaryEntry(WidgetRef ref, DiaryEntryData data) async {
+  try {
+    final database = ref.read(appDatabaseProvider);
+    
+    // Ensure mood is stored as just the label string for simplicity
+    final moodLabel = data.mood.label;
+    
+    final entry = DiaryEntriesCompanion(
+      id: Value(const Uuid().v4()),
+      title: Value(data.title),
+      content: Value(data.content),
+      entryDateTime: Value(data.dateTime),
+      mood: Value(moodLabel),
+      tags: Value(jsonEncode(data.tags)),
+      isFavorite: Value(data.isFavorite),
+      createdAt: Value(DateTime.now()),
+      updatedAt: Value(DateTime.now()),
+      encryptionKey: const Value.absent(),
+    );
+
+    await database.insertDiaryEntry(entry).timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => throw TimeoutException('Insert operation timed out', null),
+    );
+    
+    // Invalidate both providers to refresh data
+    ref.invalidate(diaryEntriesProvider);
+    ref.invalidate(diaryEntriesByDateProvider);
+    
+    return CreateDiaryEntryResult(success: true);
+  } catch (e, stackTrace) {
+    AppLogger.error('Error creating diary entry: $e', error: e, stackTrace: stackTrace);
+    return CreateDiaryEntryResult(success: false, errorMessage: e.toString());
+  }
 }
 
 class DateRange {
@@ -72,6 +172,16 @@ class DateRange {
   final DateTime end;
 
   DateRange({required this.start, required this.end});
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DateRange &&
+          other.start == start &&
+          other.end == end;
+
+  @override
+  int get hashCode => start.hashCode ^ end.hashCode;
 }
 
 class NewDiaryEntryState {

@@ -1,14 +1,12 @@
-import 'package:crypto/crypto.dart' if (dart.library.html) 'dart:convert' as web;
 import 'dart:convert';
 
 /// Encryption service for diary entries
 class EncryptionService {
-  static const String _encryptionKey = 'diary_story_secret_key_v1';
-
-  /// Simple encryption using SHA256 for demonstration
+  /// Simple encryption using base64 for demonstration
   /// In production, use more robust encryption like AES
   static String encryptContent(String content, String? customKey) {
-    final key = customKey ?? _encryptionKey;
+    // customKey and _encryptionKey are supported for future enhancement
+    // Currently using base64 encoding
     final bytes = utf8.encode(content);
     // For web, use simple base64
     return base64Encode(bytes);
@@ -17,7 +15,7 @@ class EncryptionService {
   /// Decrypt content
   static String? decryptContent(String encrypted, String? customKey) {
     try {
-      final key = customKey ?? _encryptionKey;
+      // customKey and _encryptionKey are supported for future enhancement
       final content = utf8.decode(base64Decode(encrypted));
       return content;
     } catch (e) {

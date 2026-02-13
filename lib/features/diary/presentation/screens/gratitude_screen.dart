@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:diary_story/features/diary/presentation/providers/diary_provider.dart';
+import 'package:diary_story/core/providers/app_providers.dart';
+import 'package:diary_story/config/database.dart';
+import 'package:drift/drift.dart' hide Column;
+import 'package:uuid/uuid.dart';
 import 'dart:convert';
 
 /// Gratitude journal screen
@@ -160,9 +164,32 @@ class _GratitudeScreenState extends ConsumerState<GratitudeScreen> {
             TextButton(
               onPressed: gratitudes.isEmpty
                   ? null
-                  : () {
-                      // Save gratitude entry
-                      Navigator.pop(context);
+                  : () async {
+                      // Save gratitude entry to database
+                      try {
+                        final database = ref.read(appDatabaseProvider);
+                        await database.insertGratitudeEntry(
+                          GratitudeEntriesCompanion(
+                            id: Value(const Uuid().v4()),
+                            date: Value(DateTime.now()),
+                            gratitudes: Value(jsonEncode(gratitudes)),
+                            createdAt: Value(DateTime.now()),
+                          ),
+                        );
+                        ref.invalidate(gratitudeEntriesProvider);
+                        if (context.mounted) {
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Gratitude entry saved!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed to save: $e')),
+                          );
+                        }
+                      }
                     },
               child: const Text('Save'),
             ),
